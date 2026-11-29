@@ -47,12 +47,13 @@ func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan str
 
 func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan string) error {
 	var waitGroup sync.WaitGroup
+
 	errCh := make(chan error, len(inputs))
 
 	for _, inputCh := range inputs {
 		waitGroup.Add(1)
 
-		go func(ch chan string) {
+		go func(workerCh chan string) {
 			defer waitGroup.Done()
 
 			for {
@@ -62,7 +63,7 @@ func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan stri
 
 					return
 
-				case msg, ok := <-ch:
+				case msg, ok := <-workerCh:
 					if !ok {
 						return
 					}
