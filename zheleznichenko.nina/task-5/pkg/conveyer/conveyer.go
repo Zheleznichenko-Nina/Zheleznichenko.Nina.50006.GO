@@ -94,6 +94,7 @@ func (c *Conveyer) RegisterSeparator(
 ) {
 	inCh := c.getOrCreateChan(input)
 	outChs := make([]chan string, len(outputs))
+
 	for i, channelID := range outputs {
 		outChs[i] = c.getOrCreateChan(channelID)
 	}
@@ -111,8 +112,8 @@ func (c *Conveyer) closeAllChannels() {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 
-		for _, ch := range c.channels {
-			close(ch)
+		for _, targetCh := range c.channels {
+			close(targetCh)
 		}
 	})
 }
@@ -127,6 +128,7 @@ func (c *Conveyer) Run(ctx context.Context) error {
 	c.mu.Unlock()
 
 	errCh := make(chan error, len(runnersCopy))
+
 	var waitGroup sync.WaitGroup
 
 	for _, runner := range runnersCopy {
@@ -157,11 +159,13 @@ func (c *Conveyer) Run(ctx context.Context) error {
 	select {
 	case err := <-errCh:
 		runErr = err
+
 		cancel()
 		<-doneCh
 
 	case <-ctx.Done():
 		runErr = fmt.Errorf("%w: %w", ErrContextCanceled, ctx.Err())
+
 		cancel()
 		<-doneCh
 
@@ -175,28 +179,28 @@ func (c *Conveyer) Run(ctx context.Context) error {
 
 func (c *Conveyer) Send(input string, data string) error {
 	c.mu.Lock()
-	ch, exists := c.channels[input]
+	targetCh, exists := c.channels[input]
 	c.mu.Unlock()
 
 	if !exists {
 		return ErrChanNotFound
 	}
 
-	ch <- data
+	targetCh <- data
 
 	return nil
 }
 
 func (c *Conveyer) Recv(output string) (string, error) {
 	c.mu.Lock()
-	ch, exists := c.channels[output]
+	targetCh, exists := c.channels[output]
 	c.mu.Unlock()
 
 	if !exists {
 		return "", ErrChanNotFound
 	}
 
-	val, ok := <-ch
+	val, ok := <-targetCh
 	if !ok {
 		return "undefined", nil
 	}

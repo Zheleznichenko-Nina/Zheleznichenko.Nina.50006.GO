@@ -25,6 +25,7 @@ func main() {
 	go func() {
 		_ = conv.Send("in", "hello")
 		_ = conv.Send("in", "world")
+
 		time.Sleep(shutdownDelay)
 		cancel()
 	}()
