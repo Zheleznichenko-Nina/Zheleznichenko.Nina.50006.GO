@@ -3,14 +3,10 @@ package conveyer
 import (
 	"context"
 	"errors"
-	"fmt"
 	"sync"
 )
 
-var (
-	ErrChanNotFound    = errors.New("chan not found")
-	ErrContextCanceled = errors.New("context canceled")
-)
+var ErrChanNotFound = errors.New("chan not found")
 
 type runnerFunc func(ctx context.Context) error
 
@@ -164,12 +160,23 @@ func (c *Conveyer) Run(ctx context.Context) error {
 		<-doneCh
 
 	case <-ctx.Done():
-		runErr = fmt.Errorf("%w: %w", ErrContextCanceled, ctx.Err())
-
 		cancel()
 		<-doneCh
 
+		select {
+		case err := <-errCh:
+			runErr = err
+		default:
+			runErr = nil
+		}
+
 	case <-doneCh:
+		select {
+		case err := <-errCh:
+			runErr = err
+		default:
+			runErr = nil
+		}
 	}
 
 	c.closeAllChannels()
