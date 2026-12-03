@@ -19,7 +19,7 @@ func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan str
 	for {
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("%w: %w", ErrContextCanceled, ctx.Err())
+			return nil
 
 		case msg, ok := <-input:
 			if !ok {
@@ -27,7 +27,7 @@ func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan str
 			}
 
 			if strings.Contains(msg, "no decorator") {
-				return ErrCantBeDecorated
+				return fmt.Errorf("%w", ErrCantBeDecorated)
 			}
 
 			res := msg
@@ -37,7 +37,7 @@ func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan str
 
 			select {
 			case <-ctx.Done():
-				return fmt.Errorf("%w: %w", ErrContextCanceled, ctx.Err())
+				return nil
 
 			case output <- res:
 			}
@@ -59,8 +59,6 @@ func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan stri
 			for {
 				select {
 				case <-ctx.Done():
-					errCh <- fmt.Errorf("%w: %w", ErrContextCanceled, ctx.Err())
-
 					return
 
 				case msg, ok := <-workerCh:
@@ -74,8 +72,6 @@ func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan stri
 
 					select {
 					case <-ctx.Done():
-						errCh <- fmt.Errorf("%w: %w", ErrContextCanceled, ctx.Err())
-
 						return
 
 					case output <- msg:
@@ -100,7 +96,12 @@ func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan stri
 		return nil
 
 	case <-ctx.Done():
-		return fmt.Errorf("%w: %w", ErrContextCanceled, ctx.Err())
+		select {
+		case err := <-errCh:
+			return err
+		default:
+			return nil
+		}
 	}
 }
 
@@ -114,7 +115,7 @@ func SeparatorFunc(ctx context.Context, input chan string, outputs []chan string
 	for {
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("%w: %w", ErrContextCanceled, ctx.Err())
+			return nil
 
 		case msg, ok := <-input:
 			if !ok {
@@ -126,7 +127,7 @@ func SeparatorFunc(ctx context.Context, input chan string, outputs []chan string
 
 			select {
 			case <-ctx.Done():
-				return fmt.Errorf("%w: %w", ErrContextCanceled, ctx.Err())
+				return nil
 
 			case outCh <- msg:
 			}
