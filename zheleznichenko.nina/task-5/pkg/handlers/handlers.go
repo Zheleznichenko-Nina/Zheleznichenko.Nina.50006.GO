@@ -45,10 +45,33 @@ func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan str
 	}
 }
 
+func forwardChannel(ctx context.Context, inputCh chan string, output chan string) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+
+		case msg, ok := <-inputCh:
+			if !ok {
+				return
+			}
+
+			if strings.Contains(msg, "no multiplexer") {
+				continue
+			}
+
+			select {
+			case <-ctx.Done():
+				return
+
+			case output <- msg:
+			}
+		}
+	}
+}
+
 func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan string) error {
 	var waitGroup sync.WaitGroup
-
-	errCh := make(chan error, len(inputs))
 
 	for _, inputCh := range inputs {
 		waitGroup.Add(1)
@@ -56,28 +79,7 @@ func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan stri
 		go func(workerCh chan string) {
 			defer waitGroup.Done()
 
-			for {
-				select {
-				case <-ctx.Done():
-					return
-
-				case msg, ok := <-workerCh:
-					if !ok {
-						return
-					}
-
-					if strings.Contains(msg, "no multiplexer") {
-						continue
-					}
-
-					select {
-					case <-ctx.Done():
-						return
-
-					case output <- msg:
-					}
-				}
-			}
+			forwardChannel(ctx, workerCh, output)
 		}(inputCh)
 	}
 
@@ -89,19 +91,11 @@ func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan stri
 	}()
 
 	select {
-	case err := <-errCh:
-		return err
-
 	case <-doneCh:
 		return nil
 
 	case <-ctx.Done():
-		select {
-		case err := <-errCh:
-			return err
-		default:
-			return nil
-		}
+		return nil
 	}
 }
 

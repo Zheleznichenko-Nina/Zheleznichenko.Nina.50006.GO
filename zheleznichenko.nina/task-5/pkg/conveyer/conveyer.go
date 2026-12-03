@@ -114,6 +114,44 @@ func (c *Conveyer) closeAllChannels() {
 	})
 }
 
+func (c *Conveyer) awaitRunResult(
+	ctx context.Context,
+	cancel context.CancelFunc,
+	errCh chan error,
+	doneCh chan struct{},
+) error {
+	var runErr error
+
+	select {
+	case err := <-errCh:
+		runErr = err
+
+		cancel()
+		<-doneCh
+
+	case <-ctx.Done():
+		cancel()
+		<-doneCh
+
+		select {
+		case err := <-errCh:
+			runErr = err
+		default:
+			runErr = nil
+		}
+
+	case <-doneCh:
+		select {
+		case err := <-errCh:
+			runErr = err
+		default:
+			runErr = nil
+		}
+	}
+
+	return runErr
+}
+
 func (c *Conveyer) Run(ctx context.Context) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -150,35 +188,7 @@ func (c *Conveyer) Run(ctx context.Context) error {
 		close(doneCh)
 	}()
 
-	var runErr error
-
-	select {
-	case err := <-errCh:
-		runErr = err
-
-		cancel()
-		<-doneCh
-
-	case <-ctx.Done():
-		cancel()
-		<-doneCh
-
-		select {
-		case err := <-errCh:
-			runErr = err
-		default:
-			runErr = nil
-		}
-
-	case <-doneCh:
-		select {
-		case err := <-errCh:
-			runErr = err
-		default:
-			runErr = nil
-		}
-	}
-
+	runErr := c.awaitRunResult(ctx, cancel, errCh, doneCh)
 	c.closeAllChannels()
 
 	return runErr
