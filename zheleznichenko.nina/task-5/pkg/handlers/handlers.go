@@ -9,8 +9,8 @@ import (
 )
 
 const (
-	decoratorPrefix      = "decorated: "
-	skipDecoratorMarker  = "no decorator"
+	decoratorPrefix       = "decorated: "
+	skipDecoratorMarker   = "no decorator"
 	skipMultiplexerMarker = "no multiplexer"
 )
 
