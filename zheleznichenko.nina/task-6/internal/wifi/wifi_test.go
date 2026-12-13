@@ -1,4 +1,4 @@
-package wifi
+package wifi_test
 
 import (
 	"errors"
@@ -7,96 +7,144 @@ import (
 
 	"github.com/mdlayher/wifi"
 	"github.com/stretchr/testify/require"
+
+	wifiService "zheleznichenko.nina/task-6/internal/wifi"
 )
 
-func TestWiFiService_GetAddresses(t *testing.T) {
-	mac1 := net.HardwareAddr{0x00, 0x11, 0x22, 0x33, 0x44, 0x55}
-	mac2 := net.HardwareAddr{0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff}
-	errInterfaces := errors.New("interfaces error")
+var errInterfaces = errors.New("interfaces error")
 
-	testTable := []struct {
+func mustParseMAC(t *testing.T, addr string) net.HardwareAddr {
+	t.Helper()
+
+	hwAddr, err := net.ParseMAC(addr)
+	require.NoError(t, err)
+
+	return hwAddr
+}
+
+func TestWiFiService_GetAddresses(t *testing.T) {
+	t.Parallel()
+
+	mac1 := mustParseMAC(t, "00:11:22:33:44:55")
+	mac2 := mustParseMAC(t, "66:77:88:99:aa:bb")
+
+	tests := []struct {
 		name        string
-		interfaces  []*wifi.Interface
-		errExpected error
+		setupMock   func(m *wifiService.MockWiFiHandle)
 		expected    []net.HardwareAddr
+		errExpected error
 	}{
 		{
 			name: "success",
-			interfaces: []*wifi.Interface{
-				{Name: "wlan0", HardwareAddr: mac1},
-				{Name: "wlan1", HardwareAddr: mac2},
+			setupMock: func(m *wifiService.MockWiFiHandle) {
+				ifaces := []*wifi.Interface{
+					{Name: "wlan0", HardwareAddr: mac1},
+					{Name: "wlan1", HardwareAddr: mac2},
+				}
+				m.On("Interfaces").Return(ifaces, nil).Once()
 			},
-			errExpected: nil,
-			expected:    []net.HardwareAddr{mac1, mac2},
+			expected: []net.HardwareAddr{mac1, mac2},
 		},
 		{
-			name:        "interfaces error",
-			interfaces:  nil,
+			name: "interfaces error",
+			setupMock: func(m *wifiService.MockWiFiHandle) {
+				m.On("Interfaces").Return(nil, errInterfaces).Once()
+			},
 			errExpected: errInterfaces,
-			expected:    nil,
 		},
 	}
 
-	for i, row := range testTable {
-		mockWiFi := NewMockWiFiHandle(t)
-		mockWiFi.On("Interfaces").Return(row.interfaces, row.errExpected).Once()
+	for i, tc := range tests {
+		row := tc
 
-		wifiService := New(mockWiFi)
-		actualAddrs, err := wifiService.GetAddresses()
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
 
-		if row.errExpected != nil {
-			require.ErrorIs(t, err, row.errExpected, "row: %d, expected error: %w, actual error: %w", i, row.errExpected, err)
-			require.Nil(t, actualAddrs, "row: %d, addrs must be nil", i)
+			mockHandle := wifiService.NewMockWiFiHandle(t)
+			row.setupMock(mockHandle)
 
-			continue
-		}
+			service := wifiService.New(mockHandle)
+			actualAddrs, err := service.GetAddresses()
 
-		require.NoError(t, err, "row: %d, error must be nil", i)
-		require.Equal(t, row.expected, actualAddrs, "row: %d, expected addrs: %v, actual addrs: %v", i, row.expected, actualAddrs)
+			if row.errExpected != nil {
+				require.ErrorIs(t, err, row.errExpected)
+				require.Nil(t, actualAddrs, "row: %d, actualAddrs must be nil", i)
+
+				return
+			}
+
+			require.NoError(t, err)
+			require.Equal(
+				t,
+				row.expected,
+				actualAddrs,
+				"row: %d, expected addrs: %v, actual addrs: %v",
+				i,
+				row.expected,
+				actualAddrs,
+			)
+		})
 	}
 }
 
 func TestWiFiService_GetNames(t *testing.T) {
-	errInterfaces := errors.New("interfaces error")
+	t.Parallel()
 
-	testTable := []struct {
+	tests := []struct {
 		name        string
-		interfaces  []*wifi.Interface
-		errExpected error
+		setupMock   func(m *wifiService.MockWiFiHandle)
 		expected    []string
+		errExpected error
 	}{
 		{
 			name: "success",
-			interfaces: []*wifi.Interface{
-				{Name: "wlan0"},
-				{Name: "wlan1"},
+			setupMock: func(m *wifiService.MockWiFiHandle) {
+				ifaces := []*wifi.Interface{
+					{Name: "wlan0"},
+					{Name: "wlan1"},
+				}
+				m.On("Interfaces").Return(ifaces, nil).Once()
 			},
-			errExpected: nil,
-			expected:    []string{"wlan0", "wlan1"},
+			expected: []string{"wlan0", "wlan1"},
 		},
 		{
-			name:        "interfaces error",
-			interfaces:  nil,
+			name: "interfaces error",
+			setupMock: func(m *wifiService.MockWiFiHandle) {
+				m.On("Interfaces").Return(nil, errInterfaces).Once()
+			},
 			errExpected: errInterfaces,
-			expected:    nil,
 		},
 	}
 
-	for i, row := range testTable {
-		mockWiFi := NewMockWiFiHandle(t)
-		mockWiFi.On("Interfaces").Return(row.interfaces, row.errExpected).Once()
+	for i, tc := range tests {
+		row := tc
 
-		wifiService := New(mockWiFi)
-		actualNames, err := wifiService.GetNames()
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
 
-		if row.errExpected != nil {
-			require.ErrorIs(t, err, row.errExpected, "row: %d, expected error: %w, actual error: %w", i, row.errExpected, err)
-			require.Nil(t, actualNames, "row: %d, names must be nil", i)
+			mockHandle := wifiService.NewMockWiFiHandle(t)
+			row.setupMock(mockHandle)
 
-			continue
-		}
+			service := wifiService.New(mockHandle)
+			actualNames, err := service.GetNames()
 
-		require.NoError(t, err, "row: %d, error must be nil", i)
-		require.Equal(t, row.expected, actualNames, "row: %d, expected names: %v, actual names: %v", i, row.expected, actualNames)
+			if row.errExpected != nil {
+				require.ErrorIs(t, err, row.errExpected)
+				require.Nil(t, actualNames, "row: %d, actualNames must be nil", i)
+
+				return
+			}
+
+			require.NoError(t, err)
+			require.Equal(
+				t,
+				row.expected,
+				actualNames,
+				"row: %d, expected names: %v, actual names: %v",
+				i,
+				row.expected,
+				actualNames,
+			)
+		})
 	}
 }
