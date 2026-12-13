@@ -11,11 +11,11 @@ var ErrChanNotFound = errors.New("chan not found")
 type runnerFunc func(ctx context.Context) error
 
 type Conveyer struct {
-	mu        sync.Mutex
-	size      int
-	channels  map[string]chan string
-	runners   []runnerFunc
-	closeOnce sync.Once
+	mu       sync.Mutex
+	size     int
+	channels map[string]chan string
+	runners  []runnerFunc
+	closed   bool
 }
 
 func New(size int) *Conveyer {
@@ -25,11 +25,11 @@ func New(size int) *Conveyer {
 	}
 
 	return &Conveyer{
-		mu:        sync.Mutex{},
-		size:      normalizedSize,
-		channels:  make(map[string]chan string),
-		runners:   nil,
-		closeOnce: sync.Once{},
+		mu:       sync.Mutex{},
+		size:     normalizedSize,
+		channels: make(map[string]chan string),
+		runners:  nil,
+		closed:   false,
 	}
 }
 
@@ -104,14 +104,27 @@ func (c *Conveyer) RegisterSeparator(
 }
 
 func (c *Conveyer) closeAllChannels() {
-	c.closeOnce.Do(func() {
-		c.mu.Lock()
-		defer c.mu.Unlock()
+	c.mu.Lock()
+	defer c.mu.Unlock()
 
-		for _, targetCh := range c.channels {
-			close(targetCh)
-		}
-	})
+	if c.closed {
+		return
+	}
+
+	c.closed = true
+
+	for _, targetCh := range c.channels {
+		close(targetCh)
+	}
+}
+
+func readFirstError(errCh chan error) error {
+	select {
+	case err := <-errCh:
+		return err
+	default:
+		return nil
+	}
 }
 
 func (c *Conveyer) awaitRunResult(
@@ -120,36 +133,22 @@ func (c *Conveyer) awaitRunResult(
 	errCh chan error,
 	doneCh chan struct{},
 ) error {
-	var runErr error
-
 	select {
 	case err := <-errCh:
-		runErr = err
-
 		cancel()
 		<-doneCh
+
+		return err
 
 	case <-ctx.Done():
 		cancel()
 		<-doneCh
 
-		select {
-		case err := <-errCh:
-			runErr = err
-		default:
-			runErr = nil
-		}
+		return readFirstError(errCh)
 
 	case <-doneCh:
-		select {
-		case err := <-errCh:
-			runErr = err
-		default:
-			runErr = nil
-		}
+		return readFirstError(errCh)
 	}
-
-	return runErr
 }
 
 func (c *Conveyer) Run(ctx context.Context) error {
@@ -171,8 +170,7 @@ func (c *Conveyer) Run(ctx context.Context) error {
 		go func(fn runnerFunc) {
 			defer waitGroup.Done()
 
-			err := fn(runCtx)
-			if err != nil {
+			if err := fn(runCtx); err != nil {
 				select {
 				case errCh <- err:
 				default:

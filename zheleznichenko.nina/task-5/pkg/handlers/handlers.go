@@ -8,12 +8,13 @@ import (
 	"sync"
 )
 
-const decoratorPrefix = "decorated: "
-
-var (
-	ErrCantBeDecorated = errors.New("can't be decorated")
-	ErrContextCanceled = errors.New("context canceled")
+const (
+	decoratorPrefix      = "decorated: "
+	skipDecoratorMarker  = "no decorator"
+	skipMultiplexerMarker = "no multiplexer"
 )
+
+var ErrCantBeDecorated = errors.New("can't be decorated")
 
 func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan string) error {
 	for {
@@ -26,7 +27,7 @@ func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan str
 				return nil
 			}
 
-			if strings.Contains(msg, "no decorator") {
+			if strings.Contains(msg, skipDecoratorMarker) {
 				return fmt.Errorf("%w", ErrCantBeDecorated)
 			}
 
@@ -56,7 +57,7 @@ func forwardChannel(ctx context.Context, inputCh chan string, output chan string
 				return
 			}
 
-			if strings.Contains(msg, "no multiplexer") {
+			if strings.Contains(msg, skipMultiplexerMarker) {
 				continue
 			}
 
@@ -71,6 +72,10 @@ func forwardChannel(ctx context.Context, inputCh chan string, output chan string
 }
 
 func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan string) error {
+	if len(inputs) == 0 {
+		return nil
+	}
+
 	var waitGroup sync.WaitGroup
 
 	for _, inputCh := range inputs {
